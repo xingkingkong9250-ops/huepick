@@ -54,6 +54,9 @@ export type ThemeId = 'dark' | 'light';
 /** 导出格式 */
 export type ExportFormat = 'css' | 'scss' | 'tailwind' | 'json';
 
+/** 色卡标题模式：full=完整命名，movie=自动识别影片名，none=不插入标题 */
+export type TitleMode = 'full' | 'movie' | 'none';
+
 /** 色卡生成选项 */
 export interface CardOptions {
   /** 主色数量，默认 6 */
@@ -68,6 +71,8 @@ export interface CardOptions {
   background: RGB;
   /** 标题文字，默认用文件名（去后缀） */
   titleText?: string;
+  /** 标题模式，默认 full */
+  titleMode?: TitleMode;
   /** 输出文件路径（含文件名） */
   outputPath: string;
   /** 输出格式 'jpg' | 'png'，默认 'jpg' */

@@ -91,6 +91,7 @@ ipcMain.handle('app-version', () => PKG_VERSION);
 const DEFAULT_SETTINGS = {
   numColors: 6,
   template: 'cinematic',
+  titleMode: 'full',
   theme: 'dark',
   outputFormat: 'jpg',
   cropBars: true,
@@ -162,6 +163,7 @@ ipcMain.handle('generate-card', async (_evt, payload) => {
     numColors = 6,
     cropBars = true,
     template = 'landscape',
+    titleMode = 'full',
     customWidth = 1920,
     customHeight = 1080,
     theme = 'dark',
@@ -214,6 +216,7 @@ ipcMain.handle('generate-card', async (_evt, payload) => {
       outputPath: outPath,
       outputFormat,
       template,
+      titleMode,
     });
 
     if (!result.success) {

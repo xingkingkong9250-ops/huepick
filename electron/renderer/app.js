@@ -303,6 +303,7 @@ function readPayload() {
     numColors: parseInt($('#p-colors').value),
     cropBars: $('#p-crop').checked,
     template: $('#p-template').value,
+    titleMode: $('#p-title-mode').value,
     theme: $('#p-theme').value,
     outputFormat: $('#p-format').value,
     exportFormats: [],
@@ -314,6 +315,7 @@ function readPayload() {
 const DEFAULT_SETTINGS = {
   numColors: 6,             // 色数 6
   template: 'cinematic',    // 影视分析·经典
+  titleMode: 'full',        // 标题：完整命名
   theme: 'dark',
   outputFormat: 'jpg',
   cropBars: true,           // 裁切黑边
@@ -324,6 +326,7 @@ function collectSettings() {
   return {
     numColors: parseInt($('#p-colors').value),
     template: $('#p-template').value,
+    titleMode: $('#p-title-mode').value,
     theme: $('#p-theme').value,
     outputFormat: $('#p-format').value,
     cropBars: $('#p-crop').checked,
@@ -337,6 +340,8 @@ function applySettings(s) {
   if (!$('#p-colors').value) $('#p-colors').value = String(DEFAULT_SETTINGS.numColors);
   $('#p-template').value = st.template;
   if (!$('#p-template').value) $('#p-template').value = DEFAULT_SETTINGS.template;
+  $('#p-title-mode').value = st.titleMode;
+  if (!$('#p-title-mode').value) $('#p-title-mode').value = DEFAULT_SETTINGS.titleMode;
   $('#p-theme').value = st.theme;
   $('#p-format').value = st.outputFormat;
   if (!$('#p-format').value) $('#p-format').value = DEFAULT_SETTINGS.outputFormat;
@@ -359,7 +364,7 @@ $('#btn-reset-settings').addEventListener('click', async () => {
   applySettings(DEFAULT_SETTINGS);
   await persistSettings();
   triggerPreviewDebounced();
-  log('已恢复默认设置（色数 6 · 经典模板 · JPG · 裁切黑边）', 'ok');
+  log('已恢复默认设置（色数 6 · 经典模板 · 完整命名 · JPG · 裁切黑边）', 'ok');
 });
 
 // ============ 预览目标（选中项中最后一次点击的那个） ============
@@ -498,7 +503,7 @@ showPreviewEmpty();
 log('HuePick 桌面版就绪', 'ok');
 
 // 参数变化 → 保存设置 + debounce 自动刷新预览
-const previewTriggers = ['#p-colors', '#p-template', '#p-theme', '#p-crop', '#p-format'];
+const previewTriggers = ['#p-colors', '#p-template', '#p-title-mode', '#p-theme', '#p-crop', '#p-format'];
 previewTriggers.forEach(sel => {
   const el = document.querySelector(sel);
   if (!el) return;

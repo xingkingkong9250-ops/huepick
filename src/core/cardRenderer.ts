@@ -29,6 +29,87 @@ function inkColor(bg: RGB): string {
   return lum > 140 ? '#1A1A1A' : '#EBEBEB';
 }
 
+/**
+ * 影片名识别用的元信息词：遇到即认为后面不再是片名，从该词处截断
+ * （年份、分辨率、片源、编码、音轨、集数、版本、语言、压制组等）
+ */
+const META_TOKEN_PATTERNS: RegExp[] = [
+  /^(19|20)\d{2}$/,                                            // 年份 1999 / 2024
+  /^\d{3,4}[pi]$/i,                                            // 1080p / 2160p / 480i
+  /^(4k|8k|uhd|hdr|hdr10|dv|dolby)$/i,                         // 画质标记
+  /^(blu-?ray|bdrip|brrip|web-?dl|web-?rip|hdrip|dvdrip|remux|hdtv|hdcam|hdts)$/i,
+  /^(x26[45]|h\.?26[45]|hevc|avc|av1|vp9|10bit|8bit)$/i,       // 编码
+  /^(dts|dts-?hd|ac3|eac3|aac|truehd|atmos|flac|dd5\.1)$/i,     // 音轨
+  /^s\d{1,2}(e\d{1,3})?$/i,                                    // S01 / S01E02
+  /^ep?\d{1,3}$/i,                                             // E01 / EP01
+  /^(extended|unrated|remastered|proper|repack|directors?|cut)$/i,
+  /^(eng|chs|cht|gb|big5|sub|subs)$/i,                         // 语言 / 字幕
+  /^zzo$/i,                                                    // 本项目截图命名后缀
+  /^(yts|rarbg|ntb|fgt|cmct|wiki|zmz|hares|frds)$/i,           // 常见压制组
+];
+
+/**
+ * 从文件名中尽力识别影片名：
+ *   - 文件名带书名号时，书名号内即为影片名（如《沙丘2》_第二周_黄金时刻01_ZZO → 沙丘2）
+ *   - 否则去掉开头 [组名] 标签与结尾 ZZO 后缀，再在第一个元信息词
+ *     （年份 / 分辨率 / 片源 / 编码 / 集数等）处截断
+ * 纯启发式，识别失败时原样返回。
+ */
+export function extractMovieName(fileName: string): string {
+  let name = fileName.trim();
+
+  // 书名号内的内容即为影片名
+  const bookMark = name.match(/《([^》]+)》/);
+  if (bookMark) {
+    const inner = bookMark[1].trim();
+    if (inner.length > 0) return inner;
+  }
+
+  // 去掉开头的 [组名] / 【组名】 / (组名) 标签
+  let stripped = true;
+  while (stripped) {
+    stripped = false;
+    const m = name.match(/^[\[【(（][^\]】)）]*[\]】)）][\s._-]*/);
+    if (m) {
+      name = name.slice(m[0].length);
+      stripped = true;
+    }
+  }
+
+  // 去掉结尾的 ZZO 截图后缀（本工具/协作方命名习惯）
+  name = name.replace(/[\s._-]+zzo$/i, '');
+
+  // 在第一个元信息词处截断
+  const tokenRe = /[^_\-. ]+/g;
+  let cutAt = -1;
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(name)) !== null) {
+    if (META_TOKEN_PATTERNS.some(re => re.test(m![0]))) {
+      cutAt = m.index;
+      break;
+    }
+  }
+  if (cutAt > 0) name = name.slice(0, cutAt);
+
+  name = name.replace(/[\s._-]+$/, '').trim();
+  return name;
+}
+
+/**
+ * 计算色卡标题
+ * @returns 需要绘制的标题文本；null 表示当前模式不插入标题
+ */
+function resolveTitle(sourcePath: string, options: CardOptions): string | null {
+  const mode = options.titleMode ?? 'full';
+  if (mode === 'none') return null;
+  const base = options.titleText ?? path.basename(sourcePath, path.extname(sourcePath));
+  if (mode === 'movie') {
+    const movie = extractMovieName(base);
+    return movie.length > 0 ? movie : base;
+  }
+  return base;
+}
+
 /** 分隔线颜色 */
 function separatorColor(bg: RGB): string {
   const lum = 0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b;
@@ -104,7 +185,6 @@ export async function generateCard(sourcePath: string, options: CardOptions): Pr
     cardWidth = DEFAULT_CARD_WIDTH,
     cardHeight = DEFAULT_CARD_HEIGHT,
     background = DEFAULT_BG,
-    titleText,
     outputPath,
     outputFormat = 'jpg',
     template = 'landscape',
@@ -154,13 +234,15 @@ export async function generateCard(sourcePath: string, options: CardOptions): Pr
     ctx.fillStyle = rgbCss(background);
     ctx.fillRect(0, 0, cardWidth, cardHeight);
 
-    // 标题
-    const title = titleText ?? path.basename(sourcePath, path.extname(sourcePath));
-    const titleFont = `bold ${Math.max(14, Math.round(30 * scale))}px ${FONT_FAMILY}`;
-    ctx.fillStyle = ink;
-    ctx.font = titleFont;
-    ctx.textBaseline = 'top';
-    ctx.fillText(title, pad, Math.round(14 * scale));
+    // 标题（标题模式为「无」时跳过绘制，保留原版式留白）
+    const title = resolveTitle(sourcePath, options);
+    if (title) {
+      const titleFont = `bold ${Math.max(14, Math.round(30 * scale))}px ${FONT_FAMILY}`;
+      ctx.fillStyle = ink;
+      ctx.font = titleFont;
+      ctx.textBaseline = 'top';
+      ctx.fillText(title, pad, Math.round(14 * scale));
+    }
 
     // 6. 缩略图区（palette 模式跳过，compact/thumb 缩小占比）
     let sepY;
@@ -379,7 +461,7 @@ async function renderCinematicCard(
   options: CardOptions,
   dark = false,
 ): Promise<ProcessResult> {
-  const { outputPath, outputFormat = 'jpg', titleText } = options;
+  const { outputPath, outputFormat = 'jpg' } = options;
   const W = 1920, H = 1080;
 
   // 配色：浅色版按参考图实测值，深色版取设计软件深灰底 + 浅色文字
@@ -424,15 +506,17 @@ async function renderCinematicCard(
   const rightW = 542;
   const rightEnd = rightX + rightW; // 1888
 
-  const title = titleText ?? path.basename(sourcePath, path.extname(sourcePath));
-  let titleSize = 44;
-  ctx.font = `bold ${titleSize}px ${FONT_FAMILY}`;
-  while (titleSize > 24 && ctx.measureText(title).width > rightX - 71 - 40) {
-    titleSize -= 2;
+  const title = resolveTitle(sourcePath, options);
+  if (title) {
+    let titleSize = 44;
     ctx.font = `bold ${titleSize}px ${FONT_FAMILY}`;
+    while (titleSize > 24 && ctx.measureText(title).width > rightX - 71 - 40) {
+      titleSize -= 2;
+      ctx.font = `bold ${titleSize}px ${FONT_FAMILY}`;
+    }
+    ctx.fillStyle = INK;
+    ctx.fillText(title, 71, 32);
   }
-  ctx.fillStyle = INK;
-  ctx.fillText(title, 71, 32);
 
   drawTwoTone(rightX, 26, 'COLOR PALETTE', ` · ${cnNumeral(nColors)}阶色卡`, `bold 30px ${FONT_FAMILY}`);
 
@@ -614,7 +698,7 @@ async function renderCinematicCardClassic(
   colors: ColorInfo[],
   options: CardOptions,
 ): Promise<ProcessResult> {
-  const { outputPath, outputFormat = 'jpg', titleText } = options;
+  const { outputPath, outputFormat = 'jpg' } = options;
   const W = 1920, H = 1080;
 
   // 实测配色
@@ -759,7 +843,7 @@ async function renderCinematicCardClassic(
   const rightEnd = rightX + rightW;
 
   // 作品名（居中于色板栏，长文件名优先缩字排单行，过长再自动换行；纵向限 112~168）
-  const title = titleText ?? path.basename(sourcePath, path.extname(sourcePath));
+  const title = resolveTitle(sourcePath, options);
   const titleTop = 112;
   const titleMaxH = 56;
   const titleCenterX = rightX + rightW / 2;
@@ -767,47 +851,49 @@ async function renderCinematicCardClassic(
   // 避免为了放大字号而把末尾一两个字挤成孤儿行
   const lineCaps = [1, 2, 3];
   const minSizes = [20, 16, 14];
-  let titleSize = 14;
-  let titleLines: string[] = [title];
-  let titleFitted = false;
-  for (let c = 0; c < lineCaps.length && !titleFitted; c++) {
-    for (let fs = 54; fs >= minSizes[c]; fs -= 1) {
-      ctx.font = `bold ${fs}px ${FONT_FAMILY}`;
-      const lines = wrapText(ctx, title, rightW);
-      const fitsWidth = lines.every(l => ctx.measureText(l).width <= rightW);
-      const inkBottom = (lines.length - 1) * Math.round(fs * 1.18) + fs * 0.88;
-      if (lines.length <= lineCaps[c] && fitsWidth && inkBottom <= titleMaxH) {
-        titleSize = fs;
-        titleLines = lines;
-        titleFitted = true;
-        break;
+  if (title) {
+    let titleSize = 14;
+    let titleLines: string[] = [title];
+    let titleFitted = false;
+    for (let c = 0; c < lineCaps.length && !titleFitted; c++) {
+      for (let fs = 54; fs >= minSizes[c]; fs -= 1) {
+        ctx.font = `bold ${fs}px ${FONT_FAMILY}`;
+        const lines = wrapText(ctx, title, rightW);
+        const fitsWidth = lines.every(l => ctx.measureText(l).width <= rightW);
+        const inkBottom = (lines.length - 1) * Math.round(fs * 1.18) + fs * 0.88;
+        if (lines.length <= lineCaps[c] && fitsWidth && inkBottom <= titleMaxH) {
+          titleSize = fs;
+          titleLines = lines;
+          titleFitted = true;
+          break;
+        }
       }
     }
-  }
-  // 3 行最小字号仍放不下时，按最小字号换行后截断
-  if (!titleFitted) {
-    titleSize = minSizes[minSizes.length - 1];
-    ctx.font = `bold ${titleSize}px ${FONT_FAMILY}`;
-    titleLines = wrapText(ctx, title, rightW);
-  }
-  ctx.font = `bold ${titleSize}px ${FONT_FAMILY}`;
-  // 最多 3 行，超出以省略号收尾，避免压到下方时段分类
-  if (titleLines.length > 3) {
-    const kept = titleLines.slice(0, 3);
-    let last = kept[2];
-    while (last.length > 1 && ctx.measureText(last + '…').width > rightW) {
-      last = last.slice(0, -1);
+    // 3 行最小字号仍放不下时，按最小字号换行后截断
+    if (!titleFitted) {
+      titleSize = minSizes[minSizes.length - 1];
+      ctx.font = `bold ${titleSize}px ${FONT_FAMILY}`;
+      titleLines = wrapText(ctx, title, rightW);
     }
-    kept[2] = last + '…';
-    titleLines = kept;
+    ctx.font = `bold ${titleSize}px ${FONT_FAMILY}`;
+    // 最多 3 行，超出以省略号收尾，避免压到下方时段分类
+    if (titleLines.length > 3) {
+      const kept = titleLines.slice(0, 3);
+      let last = kept[2];
+      while (last.length > 1 && ctx.measureText(last + '…').width > rightW) {
+        last = last.slice(0, -1);
+      }
+      kept[2] = last + '…';
+      titleLines = kept;
+    }
+    ctx.fillStyle = INK;
+    ctx.textAlign = 'center';
+    const titlePitch = Math.round(titleSize * 1.18);
+    titleLines.forEach((line, i) => {
+      ctx.fillText(line, titleCenterX, titleTop + i * titlePitch);
+    });
+    ctx.textAlign = 'left';
   }
-  ctx.fillStyle = INK;
-  ctx.textAlign = 'center';
-  const titlePitch = Math.round(titleSize * 1.18);
-  titleLines.forEach((line, i) => {
-    ctx.fillText(line, titleCenterX, titleTop + i * titlePitch);
-  });
-  ctx.textAlign = 'left';
 
   // 时段分类（ink y 174，字号 24）
   ctx.fillStyle = INK2;

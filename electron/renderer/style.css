@@ -159,11 +159,11 @@ button.primary:hover:not(:disabled) {
   color: #ff7a70;
 }
 
-/* 右栏：参数 — 单行紧凑横排，按钮最右 */
+/* 右栏：参数 — 单行紧凑横排（窄窗口自动换行），按钮最右 */
 .params {
   display: flex;
   padding: 14px 20px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 10px 14px;
   align-items: center;
   background: #16161a;

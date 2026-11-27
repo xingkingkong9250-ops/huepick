@@ -8,7 +8,7 @@ import sharp from 'sharp';
 import { rgbToHsl, hslToRgb, generateHarmonies } from '../core/colorHarmony';
 import { extractPalette } from '../core/paletteExtractor';
 import { exportPalettes } from '../core/exporter';
-import { generateCard } from '../core/cardRenderer';
+import { generateCard, extractMovieName } from '../core/cardRenderer';
 import { buildOutputName } from '../utils/fileNaming';
 import { resolveCanvasSize, clampCanvas, CANVAS_MIN, CANVAS_MAX } from '../core/presets';
 import { rgbToHex, cropBlackBars, detectContentRows, DEFAULT_BLACK_THRESHOLD } from '../core/imageLoader';
@@ -261,6 +261,67 @@ test('generateCard 端到端：三种模板 × 两种主题渲染成功且尺寸
     assert.equal(meta.width, c.w, `${c.name} 宽度不符`);
     assert.equal(meta.height, c.h, `${c.name} 高度不符`);
   }
+
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+// ---------- 标题模式：影片名识别 ----------
+
+test('extractMovieName：截断年份/分辨率/片源/编码/集数等元信息', () => {
+  assert.equal(
+    extractMovieName('Dune.Part.Two.2024.2160p.BluRay.x265.10bit.DTS-HD.MA.5.1'),
+    'Dune.Part.Two',
+  );
+  assert.equal(
+    extractMovieName('[YTS] The Matrix 1999 1080p BluRay x264 AAC'),
+    'The Matrix',
+  );
+  assert.equal(extractMovieName('沙丘2.S01E03.1080p.WEB-DL'), '沙丘2');
+  assert.equal(extractMovieName('海上钢琴师_1998_1080p'), '海上钢琴师');
+});
+
+test('extractMovieName：书名号内内容优先作为影片名', () => {
+  assert.equal(extractMovieName('《沙丘2》_第二周_黄金时刻01_ZZO'), '沙丘2');
+  assert.equal(extractMovieName('《The Matrix》_1999_1080p_ZZO'), 'The Matrix');
+  assert.equal(extractMovieName('《海上钢琴师》'), '海上钢琴师');
+  // 空书名号不生效，按后续规则处理
+  assert.equal(extractMovieName('《》_第二周_ZZO'), '《》_第二周');
+});
+
+test('extractMovieName：无元信息时保留原名，识别为空时回落原名', () => {
+  assert.equal(extractMovieName('海洋奇缘2_清晨日出01_ZZO'), '海洋奇缘2_清晨日出01');
+  assert.equal(extractMovieName('海洋奇缘2'), '海洋奇缘2');
+  assert.equal(extractMovieName('2024'), '2024');
+});
+
+test('generateCard 标题模式 none：不绘制标题仍正常产出', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'huepick-title-'));
+  const src = await makeRealImage(tmp);
+  const out = path.join(tmp, 'none.png');
+  const res = await generateCard(src, {
+    numColors: 4,
+    cropBars: true,
+    cardWidth: 1920,
+    cardHeight: 1080,
+    background: { r: 178, g: 178, b: 178 },
+    outputPath: out,
+    outputFormat: 'png',
+    template: 'cinematic',
+    titleMode: 'none',
+  });
+  assert.equal(res.success, true, res.error);
+  assert.ok(fs.existsSync(out));
+
+  // 标题区（右栏 y100~164）应为空白背景，不再有深色文字墨迹（y165 起为「时段分类」）
+  const { data, info } = await sharp(out).raw().toBuffer({ resolveWithObject: true });
+  let ink = 0;
+  for (let y = 100; y < 164; y++) {
+    for (let x = 1500; x < 1860; x++) {
+      const o = (y * info.width + x) * info.channels;
+      if (data[o] < 90 && data[o + 1] < 90 && data[o + 2] < 90) ink++;
+    }
+  }
+  assert.equal(ink, 0, `标题区仍有 ${ink} 个深色像素`);
 
   fs.rmSync(tmp, { recursive: true, force: true });
 });
