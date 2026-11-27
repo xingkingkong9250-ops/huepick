@@ -29,10 +29,10 @@ function Invoke-Prepare {
   npx tsc
   if ($LASTEXITCODE -ne 0) { throw "tsc failed: $LASTEXITCODE" }
 
-  # 2. Electron Builder 打包
+  # 2. Electron Builder 打包（--publish never：本仓库不走 electron-builder 自动发布，避免依赖 GH_TOKEN）
   Write-Host "[Prepare] 2/3 electron-builder --win --x64"
   $env:ELECTRON_MIRROR = 'https://npmmirror.com/mirrors/electron/'
-  npx electron-builder --win --x64
+  npx electron-builder --win --x64 --publish never
   if ($LASTEXITCODE -ne 0) { throw "electron-builder failed: $LASTEXITCODE" }
 
   # 3. 拷贝到 artifacts\staging\HuePick_v{version}\
